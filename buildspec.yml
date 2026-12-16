@@ -1,28 +1,36 @@
+# AWS CodeBuild: build the image, push it to ECR, hand the ECS deploy action an imagedefinitions.json.
+# The Dockerfile compiles the code itself, so the build host only needs Docker.
+# Requires a CodeBuild project with privileged mode on (for Docker).
 version: 0.2
 
 env:
+  shell: bash
   variables:
     AWS_DEFAULT_REGION: us-east-2
     IMAGE_REPO_NAME: inventory-app
-    CONTAINER_NAME: inventory-task
+    # Must match the container name in the ECS task definition
+    CONTAINER_NAME: inventory-app
 
 phases:
   pre_build:
     commands:
       - ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-      - REPOSITORY_URI=$ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME
-      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+      - REGISTRY=${ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com
+      - REPOSITORY_URI=${REGISTRY}/${IMAGE_REPO_NAME}
+      - IMAGE_TAG=${CODEBUILD_RESOLVED_SOURCE_VERSION:0:7}
+      - IMAGE_TAG=${IMAGE_TAG:-latest}
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$REGISTRY"
 
   build:
     commands:
-      - mvn clean package -DskipTests
-      - docker build -t $IMAGE_REPO_NAME .
-      - docker tag $IMAGE_REPO_NAME:latest $REPOSITORY_URI:latest
+      - docker build -t "$REPOSITORY_URI:$IMAGE_TAG" -t "$REPOSITORY_URI:latest" .
 
   post_build:
     commands:
-      - docker push $REPOSITORY_URI:latest
-      - printf '[{"name":"%s","imageUri":"%s"}]' "$CONTAINER_NAME" "$REPOSITORY_URI:latest" > imagedefinitions.json
+      - docker push "$REPOSITORY_URI:$IMAGE_TAG"
+      - docker push "$REPOSITORY_URI:latest"
+      # Deploy the immutable commit tag, not :latest, so every ECS deployment is traceable to a commit
+      - printf '[{"name":"%s","imageUri":"%s"}]' "$CONTAINER_NAME" "$REPOSITORY_URI:$IMAGE_TAG" > imagedefinitions.json
 
 artifacts:
   files:

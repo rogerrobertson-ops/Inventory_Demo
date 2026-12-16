@@ -1,0 +1,9 @@
+.git
+.github
+.idea
+.vscode
+target
+*.iml
+deploy
+docker-compose.yml
+README.md
