@@ -13,7 +13,7 @@ COPY src ./src
 RUN mvn -B -q package -DskipTests
 
 # ---- Runtime stage: JRE only, non-root -----------------------------------------------------
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 WORKDIR /app
