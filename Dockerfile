@@ -1,9 +1,28 @@
-FROM eclipse-temurin:17-jre
+# syntax=docker/dockerfile:1
+
+# ---- Build stage: compile and package the Spring Boot jar ----------------------------------
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /workspace
+
+# Resolve dependencies first so they are cached until pom.xml changes
+COPY pom.xml .
+RUN mvn -B -q dependency:go-offline
+
+COPY src ./src
+# Tests run in CI (GitHub Actions); the image build only packages
+RUN mvn -B -q package -DskipTests
+
+# ---- Runtime stage: JRE only, non-root -----------------------------------------------------
+FROM eclipse-temurin:21-jre
+
+RUN groupadd --system app && useradd --system --gid app --no-create-home app
 WORKDIR /app
-COPY target/*.jar app.jar
+COPY --from=build /workspace/target/inventory-service.jar app.jar
+
+USER app
 EXPOSE 8080
-<<<<<<< HEAD
-ENTRYPOINT [&quot;java&quot;,&quot;-jar&quot;,&quot;app.jar&quot;]
-=======
-ENTRYPOINT ["java","-jar","app.jar"]
->>>>>>> 852c604511a9b31c5a7907f9d685347fb1bbc697
+
+# Size the heap from the container's memory limit (ECS task memory, Docker --memory)
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0"
+
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

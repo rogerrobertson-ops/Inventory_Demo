@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and run tests
+        run: ./mvnw -B verify
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+
+  container:
+    name: Container smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t inventory-service:ci .
+
+      - name: Start container and check it answers
+        run: |
+          docker run -d --name inventory -p 8080:8080 inventory-service:ci
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:8080/actuator/health/readiness; then echo; break; fi
+            sleep 2
+          done
+          curl -fs http://localhost:8080/actuator/health/readiness
+          curl -fs "http://localhost:8080/api/products?size=3"
+          echo
+          test "$(docker exec inventory id -u)" != "0" || { echo "container runs as root"; exit 1; }
+
+      - name: Container logs
+        if: always()
+        run: docker logs inventory || true
